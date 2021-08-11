@@ -23,16 +23,6 @@ const defaultBufSize = 4096
 
 // Watcher watches a set of files, delivering events to a channel.
 type Watcher struct {
-<<<<<<< HEAD
-	Events   chan Event
-	Errors   chan error
-	isClosed bool           // Set to true when Close() is first called
-	mu       sync.Mutex     // Map access
-	port     syscall.Handle // Handle to completion port
-	watches  watchMap       // Map of watches (key: i-number)
-	input    chan *input    // Inputs to the reader are sent on this channel
-	quit     chan chan<- error
-=======
 	Events    chan Event
 	Errors    chan error
 	isClosed  bool           // Set to true when Close() is first called
@@ -43,7 +33,6 @@ type Watcher struct {
 	quit      chan chan<- error
 	recursive bool
 	bufSize   int
->>>>>>> f27fd4f... windows: dynamically adjust the buffer size
 }
 
 // NewWatcher establishes a new watcher with the underlying OS and begins waiting for events.
@@ -53,14 +42,6 @@ func NewWatcher() (*Watcher, error) {
 		return nil, os.NewSyscallError("CreateIoCompletionPort", e)
 	}
 	w := &Watcher{
-<<<<<<< HEAD
-		port:    port,
-		watches: make(watchMap),
-		input:   make(chan *input, 1),
-		Events:  make(chan Event, 50),
-		Errors:  make(chan error),
-		quit:    make(chan chan<- error, 1),
-=======
 		port:      port,
 		watches:   make(watchMap),
 		input:     make(chan *input, 1),
@@ -69,14 +50,11 @@ func NewWatcher() (*Watcher, error) {
 		quit:      make(chan chan<- error, 1),
 		recursive: false,
 		bufSize:   defaultBufSize,
->>>>>>> f27fd4f... windows: dynamically adjust the buffer size
 	}
 	go w.readEvents()
 	return w, nil
 }
 
-<<<<<<< HEAD
-=======
 func (w *Watcher) SetBufferSize(bufSize int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -94,7 +72,6 @@ func (w *Watcher) SetRecursive() error {
 	return nil
 }
 
->>>>>>> f27fd4f... windows: dynamically adjust the buffer size
 // Close removes all watches and closes the events channel.
 func (w *Watcher) Close() error {
 	if w.isClosed {
@@ -414,18 +391,11 @@ func (w *Watcher) startRead(watch *watch) error {
 		w.mu.Unlock()
 		return nil
 	}
-<<<<<<< HEAD
-	// Preveil local change: we pass "true" to do a recursive watch of changes to a directory subtree.
-
-	e := syscall.ReadDirectoryChanges(watch.ino.handle, &watch.buf[0],
-		uint32(unsafe.Sizeof(watch.buf)), true, mask, nil, &watch.ov, 0)
-=======
 
 	hdr := (*reflect.SliceHeader)(unsafe.Pointer(&watch.buf))
 
 	e := syscall.ReadDirectoryChanges(watch.ino.handle, (*byte)(unsafe.Pointer(hdr.Data)),
-		uint32(hdr.Len), w.recursive, mask, nil, &watch.ov, 0)
->>>>>>> f27fd4f... windows: dynamically adjust the buffer size
+		uint32(hdr.Len), true, mask, nil, &watch.ov, 0)
 	if e != nil {
 		err := os.NewSyscallError("ReadDirectoryChanges", e)
 		if e == syscall.ERROR_ACCESS_DENIED && watch.mask&provisional == 0 {
