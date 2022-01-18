@@ -708,26 +708,28 @@ func TestFsnotifyMultipleRenames(t *testing.T) {
 	// This should add at least one event to the fsnotify event queue
 	numberOfFiles := 100
 	testFileNameCommon := "TestFsnotifyEvents.testfile"
-	renameAction := func(t *testing.T, count string) {
+	renameAction := func(t *testing.T, count string) error {
 		testFile := filepath.Join(testDir, testFileNameCommon+count)
 		f, err := os.OpenFile(testFile, os.O_WRONLY|os.O_CREATE, 0666)
 		if err != nil {
-			t.Fatalf("creating test file failed: %s", err)
+			return err
 		}
 		f.Close()
 
 		addWatch(t, watcher, testFile)
 
 		testFileRenamed := filepath.Join(testDir, testFileNameCommon+count+"Renamed")
-		if err := testRename(testFile, testFileRenamed); err != nil {
-			t.Fatalf("rename failed: %s", err)
-		}
+		return testRename(testFile, testFileRenamed)
 	}
 
 	// Creates #numberofFiles files and rename them
 	// Avoid buffer overflow by adding a short wait time
 	for i := 0; i < numberOfFiles; i++ {
-		go renameAction(t, strconv.Itoa(i))
+		go func(err error) {
+			if err != nil {
+				t.Errorf("rename failed: %s", err)
+			}
+		}(renameAction(t, strconv.Itoa(i)))
 		time.Sleep(5 * time.Millisecond)
 	}
 	// We expect this event to be received almost immediately, but let's wait 1000 ms to be sure
