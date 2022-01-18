@@ -31,7 +31,7 @@ sense:
 	@echo "$$USAGE"
 
 install-dep-tools:
-	GOBIN=$(BIN) $(GO) get -u github.com/rakyll/gotest
+	GOBIN=$(BIN) $(GO) get -d github.com/rakyll/gotest
 	@make install-golangci-lint
 
 install-golangci-lint:
