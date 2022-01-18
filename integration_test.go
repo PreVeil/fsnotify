@@ -660,6 +660,9 @@ func TestFsnotifyRename(t *testing.T) {
 }
 
 func TestFsnotifyMultipleRenames(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skipf("only works on windows platform at the moment")
+	}
 	watcher := newWatcher(t)
 
 	// Create directory to watch
