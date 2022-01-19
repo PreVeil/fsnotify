@@ -31,12 +31,12 @@ sense:
 	@echo "$$USAGE"
 
 install-dep-tools:
-	GOBIN=$(BIN) $(GO) get -u github.com/rakyll/gotest
+	GOBIN=$(BIN) $(GO) install github.com/rakyll/gotest
 	@make install-golangci-lint
 
 install-golangci-lint:
 	# binary will be $(BIN)
-	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(BIN) v1.40.0
+	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(BIN) v1.43.0
 
 test: test-unit
 

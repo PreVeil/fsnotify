@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
+//go:build !plan9 && !solaris
 // +build !plan9,!solaris
 
 package fsnotify
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,6 +75,16 @@ func addWatch(t *testing.T, watcher *Watcher, dir string) {
 
 func TestFsnotifyMultipleOperations(t *testing.T) {
 	watcher := newWatcher(t)
+
+	// Receive errors on the error channel on a separate goroutine
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for err := range watcher.Errors {
+			t.Errorf("error received: %s", err)
+		}
+	}()
 
 	// Create directory to watch
 	testDir := tempMkdir(t)
@@ -184,6 +196,9 @@ func TestFsnotifyMultipleOperations(t *testing.T) {
 			t.Fatalf("watcher error received: %s", err)
 		}
 	}
+
+	// wait for all groutines to finish.
+	wg.Wait()
 }
 
 func TestFsnotifyMultipleCreates(t *testing.T) {
@@ -645,6 +660,9 @@ func TestFsnotifyRename(t *testing.T) {
 }
 
 func TestFsnotifyMultipleRenames(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skipf("only works on windows platform at the moment")
+	}
 	watcher := newWatcher(t)
 
 	// Create directory to watch
@@ -690,26 +708,28 @@ func TestFsnotifyMultipleRenames(t *testing.T) {
 	// This should add at least one event to the fsnotify event queue
 	numberOfFiles := 100
 	testFileNameCommon := "TestFsnotifyEvents.testfile"
-	renameAction := func(t *testing.T, count string) {
+	renameAction := func(t *testing.T, count string) error {
 		testFile := filepath.Join(testDir, testFileNameCommon+count)
 		f, err := os.OpenFile(testFile, os.O_WRONLY|os.O_CREATE, 0666)
 		if err != nil {
-			t.Fatalf("creating test file failed: %s", err)
+			return err
 		}
 		f.Close()
 
 		addWatch(t, watcher, testFile)
 
 		testFileRenamed := filepath.Join(testDir, testFileNameCommon+count+"Renamed")
-		if err := testRename(testFile, testFileRenamed); err != nil {
-			t.Fatalf("rename failed: %s", err)
-		}
+		return testRename(testFile, testFileRenamed)
 	}
 
 	// Creates #numberofFiles files and rename them
 	// Avoid buffer overflow by adding a short wait time
 	for i := 0; i < numberOfFiles; i++ {
-		go renameAction(t, strconv.Itoa(i))
+		go func(err error) {
+			if err != nil {
+				t.Errorf("rename failed: %s", err)
+			}
+		}(renameAction(t, strconv.Itoa(i)))
 		time.Sleep(5 * time.Millisecond)
 	}
 	// We expect this event to be received almost immediately, but let's wait 1000 ms to be sure
@@ -1010,6 +1030,18 @@ func TestRemovalOfWatch(t *testing.T) {
 		t.Fatalf("Could not remove the watch: %v\n", err)
 	}
 
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		select {
+		case ev := <-watcher.Events:
+			t.Errorf("We received event: %v\n", ev)
+		case <-time.After(500 * time.Millisecond):
+			t.Log("No event received, as expected.")
+		}
+	}()
+
 	time.Sleep(200 * time.Millisecond)
 	// Modify the file outside of the watched dir
 	f, err := os.Open(testFileAlreadyExists)
@@ -1022,6 +1054,9 @@ func TestRemovalOfWatch(t *testing.T) {
 	if err := os.Chmod(testFileAlreadyExists, 0700); err != nil {
 		t.Fatalf("chmod failed: %s", err)
 	}
+
+	// wait for all groutines to finish.
+	wg.Wait()
 	time.Sleep(400 * time.Millisecond)
 
 	for {

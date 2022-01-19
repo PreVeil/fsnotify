@@ -122,7 +122,6 @@ func testExchangedataForWatcher(t *testing.T, watchDir bool) {
 		}
 
 		time.Sleep(50 * time.Millisecond)
-
 	}
 
 	// We expect this event to be received almost immediately, but let's wait 500 ms to be sure
