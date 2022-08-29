@@ -36,7 +36,7 @@ install-dep-tools:
 
 install-golangci-lint:
 	# binary will be $(BIN)
-	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(BIN) v1.43.0
+	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(BIN) v1.49.0
 
 test: test-unit
 
