@@ -68,13 +68,31 @@ func (w *Watcher) Close() error {
 
 // Add starts watching the named file or directory (non-recursively).
 func (w *Watcher) Add(name string) error {
+	return w.add(name, sysFSALLEVENTS)
+}
+
+// AddWithOps starts watching the named file or directory for only the supplied
+// operations. On Windows, using separate Watchers for Write and Chmod keeps
+// FILE_NOTIFY_CHANGE_LAST_WRITE and FILE_NOTIFY_CHANGE_ATTRIBUTES on separate
+// ReadDirectoryChangesW requests. FILE_NOTIFY_INFORMATION reports both as
+// FILE_ACTION_MODIFIED, so a combined request cannot identify which filter
+// matched.
+func (w *Watcher) AddWithOps(name string, ops Op) error {
+	flags := toWindowsWatchOps(ops)
+	if flags == 0 {
+		return errors.New("no supported operations supplied")
+	}
+	return w.add(name, flags)
+}
+
+func (w *Watcher) add(name string, flags uint32) error {
 	if w.isClosed {
 		return errors.New("watcher already closed")
 	}
 	in := &input{
 		op:    opAddWatch,
 		path:  filepath.Clean(name),
-		flags: sysFSALLEVENTS,
+		flags: flags,
 		reply: make(chan error),
 	}
 	w.input <- in
@@ -82,6 +100,26 @@ func (w *Watcher) Add(name string) error {
 		return err
 	}
 	return <-in.reply
+}
+
+func toWindowsWatchOps(ops Op) uint32 {
+	var flags uint32
+	if ops&Create != 0 {
+		flags |= sysFSCREATE
+	}
+	if ops&Write != 0 {
+		flags |= sysFSMODIFY
+	}
+	if ops&Remove != 0 {
+		flags |= sysFSDELETE
+	}
+	if ops&Rename != 0 {
+		flags |= sysFSMOVE
+	}
+	if ops&Chmod != 0 {
+		flags |= sysFSATTRIB
+	}
+	return flags
 }
 
 // Remove stops watching the the named file or directory (non-recursively).
@@ -490,7 +528,7 @@ func (w *Watcher) readEvents() {
 			case syscall.FILE_ACTION_REMOVED:
 				mask = sysFSDELETESELF
 			case syscall.FILE_ACTION_MODIFIED:
-				mask = sysFSMODIFY
+				mask = modifiedFSnotifyFlags(watch.mask | watch.names[name])
 			case syscall.FILE_ACTION_RENAMED_OLD_NAME:
 				watch.rename = fullname
 			case syscall.FILE_ACTION_RENAMED_NEW_NAME:
@@ -525,7 +563,7 @@ func (w *Watcher) readEvents() {
 					w.sendEvent(fullname, watch.names[name]&sysFSIGNORED, "")
 					delete(watch.names, name)
 				}
-				if w.sendEvent(fullname, watch.mask&toFSnotifyFlags(raw.Action), watch.rename) {
+				if w.sendEvent(fullname, watch.mask&toFSnotifyFlags(raw.Action, watch.mask), watch.rename) {
 					if watch.mask&sysFSONESHOT != 0 {
 						watch.mask = 0
 					}
@@ -585,14 +623,25 @@ func toWindowsFlags(mask uint64) uint32 {
 	return m
 }
 
-func toFSnotifyFlags(action uint32) uint64 {
+func modifiedFSnotifyFlags(requested uint64) uint64 {
+	// ReadDirectoryChangesW reports both LAST_WRITE and ATTRIBUTES as
+	// FILE_ACTION_MODIFIED. An attributes-only request is therefore the one case
+	// where that action can be identified as Chmod. Preserve the legacy Write
+	// interpretation for Add, which requests both filters together.
+	if requested&sysFSATTRIB != 0 && requested&sysFSMODIFY == 0 {
+		return sysFSATTRIB
+	}
+	return sysFSMODIFY
+}
+
+func toFSnotifyFlags(action uint32, requested uint64) uint64 {
 	switch action {
 	case syscall.FILE_ACTION_ADDED:
 		return sysFSCREATE
 	case syscall.FILE_ACTION_REMOVED:
 		return sysFSDELETE
 	case syscall.FILE_ACTION_MODIFIED:
-		return sysFSMODIFY
+		return modifiedFSnotifyFlags(requested)
 	case syscall.FILE_ACTION_RENAMED_OLD_NAME:
 		return sysFSMOVEDFROM
 	case syscall.FILE_ACTION_RENAMED_NEW_NAME:
